@@ -1,0 +1,43 @@
+# Default Configuration for 3D Gaussian Splat Auto Placement
+
+# Device settings
+device: "cuda"  # cuda or cpu
+
+# Model paths
+models:
+  grounding_dino:
+    config: "models/groundingdino/config.py"
+    checkpoint: "models/groundingdino/groundingdino_swint_ogc.pth"
+  sam:
+    checkpoint: "models/sam/sam_vit_h_4b8939.pth"
+
+# Rendering settings
+rendering:
+  img_width: 800
+  img_height: 600
+  num_views: 8
+
+# Object detection settings
+detection:
+  box_threshold: 0.3
+  text_threshold: 0.25
+  default_prompt: "object . furniture . chair . table . floor . wall"
+
+# Occupancy grid settings
+occupancy:
+  resolution: 0.1  # meters
+  dilation_factor: 1.5
+  min_empty_volume: 0.01  # cubic meters
+
+# Placement settings
+placement:
+  num_candidates: 5
+  default_object_scale: 1.0  # meters
+  object_density: 1000  # points per cubic meter
+  place_on_floor: true
+
+# Export settings
+export:
+  output_dir: "output"
+  save_intermediate: false
+  save_views: false

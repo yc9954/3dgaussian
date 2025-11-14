@@ -1,0 +1,74 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual Environment
+venv/
+env/
+ENV/
+.venv
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Model checkpoints
+models/groundingdino/GroundingDINO/
+models/sam/*.pth
+models/groundingdino/*.pth
+*.pth
+*.ckpt
+*.safetensors
+
+# Output files
+output/
+*.ply
+*.splat
+*.luma
+*.glb
+*.obj
+*.stl
+
+# Except example files
+!examples/*.ply
+!examples/*.glb
+!examples/*.obj
+
+# Logs
+*.log
+logs/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb
+
+# Data
+data/
+datasets/
+
+# Temporary files
+tmp/
+temp/
+*.tmp
