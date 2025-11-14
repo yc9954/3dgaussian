@@ -107,15 +107,16 @@ class SceneMerger:
         print(f"Merged scene: {len(merged)} total points")
         return merged
 
-    def export(self, output_path):
+    def export(self, output_path, ascii=False):
         """
         Merge and export scene to file
 
         Args:
             output_path: Output file path (.ply)
+            ascii: If True, save as ASCII format
         """
         merged = self.merge()
-        save_splat_ply(merged, output_path)
+        save_splat_ply(merged, output_path, ascii=ascii)
         return merged
 
 
@@ -158,22 +159,44 @@ class SceneComposer:
         # Add background
         merger.add_splat(self.background, label='background')
 
-        # Add objects
+        # Add objects (preserve original colors and appearance)
         for i, obj in enumerate(self.objects):
             label = obj['metadata'].get('label', f'object_{i}')
-            merger.add_splat(obj['splat'], label=label)
+            obj_splat = obj['splat']
+            
+            # Preserve original colors - only apply default if no colors exist
+            if obj_splat.rgb is not None:
+                # Check if colors are uniform/default (likely no original colors)
+                rgb_mean = np.mean(obj_splat.rgb, axis=0)
+                rgb_std = np.std(obj_splat.rgb, axis=0)
+                
+                # If colors are too uniform (std < 0.01), they might be default colors
+                # In that case, keep them as is (they're already from the mesh)
+                # Only override if explicitly requested via metadata
+                if 'force_color' in obj['metadata']:
+                    # Force a specific color if requested
+                    force_color = obj['metadata']['force_color']
+                    obj_splat.rgb = np.ones_like(obj_splat.rgb) * np.array(force_color)
+                # Otherwise, preserve original colors
+            
+            # Slightly increase opacity for better visibility (but not too much)
+            if obj_splat.opacity is not None:
+                obj_splat.opacity = np.clip(obj_splat.opacity * 1.1, 0, 1)
+            
+            merger.add_splat(obj_splat, label=label)
 
         return merger.merge()
 
-    def export(self, output_path):
+    def export(self, output_path, ascii=False):
         """
         Compose and export scene
 
         Args:
             output_path: Output file path
+            ascii: If True, save as ASCII format
         """
         composed = self.compose()
-        save_splat_ply(composed, output_path)
+        save_splat_ply(composed, output_path, ascii=ascii)
         print(f"Exported composed scene to {output_path}")
         return composed
 

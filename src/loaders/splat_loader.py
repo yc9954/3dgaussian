@@ -4,7 +4,12 @@ Load .ply, .splat, and .luma files containing 3D Gaussian Splat data
 """
 
 import numpy as np
-import open3d as o3d
+try:
+    import open3d as o3d
+    OPEN3D_AVAILABLE = True
+except ImportError:
+    OPEN3D_AVAILABLE = False
+    o3d = None
 from plyfile import PlyData, PlyElement
 from pathlib import Path
 import struct
@@ -24,6 +29,13 @@ class GaussianSplat:
 
     def to_point_cloud(self):
         """Convert to Open3D PointCloud"""
+        if not OPEN3D_AVAILABLE:
+            raise ImportError(
+                "Open3D is required for point cloud conversion. "
+                "Install it with: pip install open3d\n"
+                "Note: Open3D may not be available for Python 3.13. "
+                "Consider using Python 3.11 or 3.12."
+            )
         pcd = o3d.geometry.PointCloud()
         pcd.points = o3d.utility.Vector3dVector(self.xyz)
         if self.rgb is not None:
@@ -196,13 +208,14 @@ class SplatLoader:
             raise ValueError(f"Failed to load .luma file: {e}")
 
 
-def save_splat_ply(splat, output_path):
+def save_splat_ply(splat, output_path, ascii=False):
     """
     Save GaussianSplat to PLY file
 
     Args:
         splat: GaussianSplat object
         output_path: Output file path
+        ascii: If True, save as ASCII format (default: False, binary format)
     """
     n = len(splat)
 
@@ -252,12 +265,12 @@ def save_splat_ply(splat, output_path):
     vertex_array['z'] = splat.xyz[:, 2]
 
     if splat.rgb is not None:
-        vertex_array['red'] = (splat.rgb[:, 0] * 255).astype(np.uint8)
-        vertex_array['green'] = (splat.rgb[:, 1] * 255).astype(np.uint8)
-        vertex_array['blue'] = (splat.rgb[:, 2] * 255).astype(np.uint8)
+        vertex_array['red'] = np.clip((splat.rgb[:, 0] * 255), 0, 255).astype(np.uint8)
+        vertex_array['green'] = np.clip((splat.rgb[:, 1] * 255), 0, 255).astype(np.uint8)
+        vertex_array['blue'] = np.clip((splat.rgb[:, 2] * 255), 0, 255).astype(np.uint8)
 
     if splat.opacity is not None:
-        vertex_array['opacity'] = splat.opacity
+        vertex_array['opacity'] = np.clip(splat.opacity, 0, 1)
 
     if splat.scale is not None:
         vertex_array['scale_0'] = splat.scale[:, 0]
@@ -281,5 +294,14 @@ def save_splat_ply(splat, output_path):
     vertex_element = PlyElement.describe(vertex_array, 'vertex')
 
     # Write PLY file
-    PlyData([vertex_element]).write(output_path)
-    print(f"Saved {n} Gaussian splats to {output_path}")
+    ply_data = PlyData([vertex_element], text=ascii)
+    ply_data.write(output_path)
+    
+    # Verify file was created
+    output_path = Path(output_path)
+    if output_path.exists():
+        file_size = output_path.stat().st_size / (1024 * 1024)  # MB
+        format_str = "ASCII" if ascii else "Binary"
+        print(f"Saved {n} Gaussian splats to {output_path} ({format_str}, {file_size:.2f} MB)")
+    else:
+        raise IOError(f"Failed to create file: {output_path}")

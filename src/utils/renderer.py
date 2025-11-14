@@ -4,7 +4,12 @@ Render Gaussian Splats from multiple views for object detection
 """
 
 import numpy as np
-import open3d as o3d
+try:
+    import open3d as o3d
+    OPEN3D_AVAILABLE = True
+except ImportError:
+    OPEN3D_AVAILABLE = False
+    o3d = None
 from pathlib import Path
 import cv2
 
@@ -21,6 +26,13 @@ class GaussianRenderer:
             img_width: Image width
             img_height: Image height
         """
+        if not OPEN3D_AVAILABLE:
+            raise ImportError(
+                "Open3D is required for rendering. "
+                "Install it with: pip install open3d\n"
+                "Note: Open3D may not be available for Python 3.13. "
+                "Consider using Python 3.11 or 3.12."
+            )
         self.splat = splat
         self.img_width = img_width
         self.img_height = img_height

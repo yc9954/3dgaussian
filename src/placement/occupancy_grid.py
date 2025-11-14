@@ -4,7 +4,12 @@ Create 3D occupancy grid and find empty spaces
 """
 
 import numpy as np
-import open3d as o3d
+try:
+    import open3d as o3d
+    OPEN3D_AVAILABLE = True
+except ImportError:
+    OPEN3D_AVAILABLE = False
+    o3d = None
 from scipy.ndimage import binary_dilation, binary_erosion
 from sklearn.cluster import DBSCAN
 
@@ -149,13 +154,14 @@ class OccupancyGrid:
         print(f"Found {len(regions)} empty regions")
         return regions
 
-    def is_collision_free(self, position, object_size):
+    def is_collision_free(self, position, object_size, allow_height_overflow=True):
         """
         Check if a position is collision-free for an object of given size
 
         Args:
             position: [x, y, z] world coordinates
             object_size: [sx, sy, sz] object size
+            allow_height_overflow: If True, allow object to extend above grid bounds
 
         Returns:
             True if collision-free
@@ -168,21 +174,40 @@ class OccupancyGrid:
         min_idx = grid_pos - grid_size // 2
         max_idx = grid_pos + grid_size // 2
 
-        # Clip to grid bounds
+        # Clip to grid bounds (X, Y always, Z conditionally)
         min_idx = np.maximum(min_idx, 0)
-        max_idx = np.minimum(max_idx, self.grid_size - 1)
+        if allow_height_overflow:
+            # Allow Z to extend above grid (for tall objects)
+            max_idx_xy = np.minimum(max_idx[:2], self.grid_size[:2] - 1)
+            max_idx_z = max_idx[2]  # Don't clip Z
+            max_idx = np.concatenate([max_idx_xy, [max_idx_z]])
+        else:
+            max_idx = np.minimum(max_idx, self.grid_size - 1)
 
-        # Check if any cells are occupied
-        region = self.grid[
-            min_idx[0]:max_idx[0],
-            min_idx[1]:max_idx[1],
-            min_idx[2]:max_idx[2]
-        ]
+        # Check if region is valid (not empty) - only check X, Y
+        if np.any(max_idx[:2] <= min_idx[:2]):
+            return False
 
-        return not np.any(region)
+        # Check if any cells are occupied (only check within grid bounds)
+        z_max_check = min(max_idx[2] + 1, self.grid_size[2])
+        if z_max_check > min_idx[2]:
+            region = self.grid[
+                min_idx[0]:max_idx[0]+1,
+                min_idx[1]:max_idx[1]+1,
+                min_idx[2]:z_max_check
+            ]
+            if np.any(region):
+                return False
+
+        return True
 
     def visualize(self):
         """Visualize the occupancy grid as a point cloud"""
+        if not OPEN3D_AVAILABLE:
+            print("Warning: Open3D not available. Visualization disabled.")
+            print("Install Open3D with: pip install open3d")
+            return None
+        
         # Get occupied cells
         occupied_indices = np.argwhere(self.grid)
 
@@ -231,44 +256,83 @@ class EmptySpaceFinder:
         Returns:
             List of candidate positions with scores
         """
-        # Find empty regions
-        regions = self.grid.find_empty_regions(min_volume=np.prod(object_size) * 2)
+        # Find empty regions (relaxed volume requirement)
+        min_volume = max(np.prod(object_size) * 1.5, 0.01)  # At least 0.01 m³
+        regions = self.grid.find_empty_regions(min_volume=min_volume)
 
         if len(regions) == 0:
-            print("Warning: No empty regions found")
+            print(f"Warning: No empty regions found (min_volume={min_volume:.3f} m³)")
             return []
 
         candidates = []
+        samples_per_region = max(3, n_positions // len(regions) + 1)
 
         for region in regions:
             center = region['center']
-
-            # Apply constraints
-            if constraints:
-                if 'min_height' in constraints and center[2] < constraints['min_height']:
-                    continue
-                if 'max_height' in constraints and center[2] > constraints['max_height']:
-                    continue
-
-            # Check if object fits
-            if not self.grid.is_collision_free(center, object_size):
+            region_size = region['size']
+            
+            # Check if object fits in region (with some tolerance)
+            # Allow object to be slightly larger than region, especially in height
+            fits_horizontally = (object_size[0] <= region_size[0] * 1.2 and 
+                                object_size[1] <= region_size[1] * 1.2)
+            fits_vertically = object_size[2] <= region_size[2] * 2.0  # Allow 2x height
+            
+            if not fits_horizontally:
+                print(f"Warning: Object too large for region horizontally (obj: {object_size[:2]}, region: {region_size[:2]})")
                 continue
+            
+            # Sample multiple positions within the region
+            # Generate positions in a grid pattern within the region
+            n_samples = min(samples_per_region, int(np.prod(region_size[:2] / object_size[:2])))
+            n_samples = max(1, n_samples)  # At least try the center
+            
+            for i in range(n_samples):
+                if i == 0:
+                    # Always try the center first
+                    test_position = center.copy()
+                else:
+                    # Sample random position within region bounds (X, Y only)
+                    offset_xy = (np.random.random(2) - 0.5) * region_size[:2] * 0.8
+                    offset_z = 0  # Keep Z at center
+                    offset = np.concatenate([offset_xy, [offset_z]])
+                    test_position = center + offset
+                    # Clamp to region bounds (X, Y only)
+                    region_min = center - region_size / 2
+                    region_max = center + region_size / 2
+                    test_position[:2] = np.clip(test_position[:2], region_min[:2], region_max[:2])
+                    # For Z, place at bottom of region if object is tall
+                    if object_size[2] > region_size[2]:
+                        test_position[2] = region_min[2] + object_size[2] / 2  # Place bottom at region floor
 
-            # Compute score
-            score = self._compute_placement_score(center, region, object_size, constraints)
+                # Apply constraints
+                if constraints:
+                    if 'min_height' in constraints and test_position[2] < constraints['min_height']:
+                        continue
+                    if 'max_height' in constraints and test_position[2] > constraints['max_height']:
+                        continue
 
-            candidates.append({
-                'position': center,
-                'region': region,
-                'score': score
-            })
+                # Check if object fits (allow height overflow)
+                if not self.grid.is_collision_free(test_position, object_size, allow_height_overflow=True):
+                    continue
+
+                # Compute score
+                score = self._compute_placement_score(test_position, region, object_size, constraints)
+
+                candidates.append({
+                    'position': test_position,
+                    'region': region,
+                    'score': score
+                })
 
         # Sort by score (highest first)
         candidates = sorted(candidates, key=lambda x: x['score'], reverse=True)
 
         # Return top N candidates
         result = candidates[:n_positions]
-        print(f"Found {len(result)} placement candidates")
+        print(f"Found {len(result)} placement candidates from {len(regions)} regions")
+        if len(result) == 0 and len(regions) > 0:
+            print(f"Debug: Tried {samples_per_region} positions per region, but all failed collision check")
+            print(f"Debug: Object size: {object_size}, Region sizes: {[r['size'] for r in regions[:3]]}")
         return result
 
     def _compute_placement_score(self, position, region, object_size, constraints):
