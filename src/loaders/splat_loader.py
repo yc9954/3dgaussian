@@ -13,7 +13,13 @@ except ImportError:
 from plyfile import PlyData, PlyElement
 from pathlib import Path
 import struct
-import torch
+
+try:
+    import torch
+    TORCH_AVAILABLE = True
+except ImportError:
+    TORCH_AVAILABLE = False
+    torch = None
 
 
 class GaussianSplat:

@@ -4,7 +4,13 @@ Uses Grounding DINO and SAM for object detection and segmentation
 """
 
 import numpy as np
-import torch
+try:
+    import torch
+    TORCH_AVAILABLE = True
+except ImportError:
+    TORCH_AVAILABLE = False
+    torch = None
+
 import cv2
 from pathlib import Path
 from PIL import Image
